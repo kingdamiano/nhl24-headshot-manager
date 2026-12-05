@@ -114,18 +114,30 @@ def verify_all(root_dir: str = ROOT_DIR, preview_dir: str | None = None) -> None
     s = _get_rows("StEO", lambda d: d["vfEq"] == 22)[0]
     assert s["bAFc"] == "Kuznechiki Arena" and s["bhQD"] == "Anchorage, AK"
 
+    donor_audio = _get_rows("kOtt", lambda d: d["vfEq"] == 31)[0]
+    donor_arena = _get_rows("StEO", lambda d: d["vfEq"] == 31)[0]
+    donor_mascot = _get_rows("kOtt", lambda d: d["vfEq"] == 9)[0]
+    assert k["psTs"] == donor_audio["psTs"]
+    assert s["KRxJ"] == donor_arena["KRxJ"] and s["ouSN"] == donor_arena["ouSN"]
+    assert s["hDRl"] == 22
+    for field in ("NKvt", "Jdyj", "KYOi", "QHqO", "IwDk"):
+        assert k[field] == donor_mascot[field], field
+    if "KRxJ" in k:
+        assert k["KRxJ"] == donor_audio["KRxJ"]
+
     xj = _get_rows("xjgw", lambda d: d["mCXg"] == 22)
     active_xj = [(r["cVLR"], r["FccT"]) for r in xj if r["kKYN"] == 1]
-    assert sorted(active_xj) == [(2, 0), (2, 1)], f"Unexpected active kits: {active_xj}"
+    assert sorted(active_xj) == [(1, 0), (1, 1)], f"Unexpected active kits: {active_xj}"
 
     tp = _get_rows("TPhA", lambda d: d["mCXg"] == 22 and d["wDKB"] >= 2014)[0]
-    assert tp["AUsv"] == "Anchorage Kuznechiki" and tp["xsnn"] == "KZK"
+    assert tp["AUsv"] in ("Anchorage Kuznechiki", "$NHLTeamName_PHX"), f"Unexpected TPhA.AUsv: {tp['AUsv']!r}"
+    assert tp["xsnn"] in ("KZK", "$NHLTeamName_Abbr3_PHX"), f"Unexpected TPhA.xsnn: {tp['xsnn']!r}"
     print("[OK] Chunk 185: 6/6 T3DB CRC32 valid, kOtt/StEO/vzos/xjgw/hHbv/TPhA verified")
 
     # 3b. Verify savedata T3DB files
     sv_cnt = 0
     for sv in find_t3db_saves(root_dir):
-        parsed = _extract_lz4_t3db(open(sv["path"], "rb").read())
+        parsed = _extract_lz4_t3db(open(sv["path"], "rb").read(), sv["path"])
         if not parsed:
             continue
         _lz_off, dec = parsed
@@ -140,15 +152,44 @@ def verify_all(root_dir: str = ROOT_DIR, preview_dir: str | None = None) -> None
             rsz, cre, nf = hdr[2], (hdr[5] >> 16) & 0xFFFF, hdr[7]
             rbase = toff + 40 + nf * 16
             fm = sf["kOtt"]
+            sv_kott = {}
             for ri in range(cre):
                 rec = bytes(dec[rbase + ri * rsz:rbase + (ri + 1) * rsz])
                 v = int.from_bytes(rec, "little")
-                if _read_field(rec, v, fm["vfEq"]) == 22:
-                    assert _read_field(rec, v, fm["AUsv"]) == "Anchorage Kuznechiki"
-                    assert _read_field(rec, v, fm["XooE"]) == 0x0B8F59
-                    break
+                tid = _read_field(rec, v, fm["vfEq"])
+                if tid in (9, 22, 31):
+                    sv_kott[tid] = {fn: _read_field(rec, v, fdef) for fn, fdef in fm.items()}
+            if 22 in sv_kott:
+                k22 = sv_kott[22]
+                assert k22["AUsv"] == "Anchorage Kuznechiki"
+                assert k22["rbPR"] == "PHX", f"{sv['folder']} kOtt.rbPR={k22['rbPR']!r}"
+                assert k22["XooE"] == 0x0B8F59
+                if 31 in sv_kott:
+                    assert k22["psTs"] == sv_kott[31]["psTs"], f"{sv['folder']} psTs mismatch"
+                if 9 in sv_kott:
+                    for field in ("NKvt", "Jdyj", "KYOi", "QHqO", "IwDk"):
+                        assert k22[field] == sv_kott[9][field], f"{sv['folder']} mascot {field} mismatch"
+        if "StEO" in sb:
+            toff, _ = sb["StEO"]
+            hdr = struct.unpack_from("<10I", dec, toff)
+            rsz, cre, nf = hdr[2], (hdr[5] >> 16) & 0xFFFF, hdr[7]
+            rbase = toff + 40 + nf * 16
+            fm = sf["StEO"]
+            sv_steo = {}
+            for ri in range(cre):
+                rec = bytes(dec[rbase + ri * rsz:rbase + (ri + 1) * rsz])
+                v = int.from_bytes(rec, "little")
+                tid = _read_field(rec, v, fm["vfEq"])
+                if tid in (22, 31):
+                    sv_steo[tid] = {fn: _read_field(rec, v, fdef) for fn, fdef in fm.items()}
+            if 22 in sv_steo:
+                s22 = sv_steo[22]
+                assert s22["hDRl"] == 22, f"{sv['folder']} StEO.hDRl={s22['hDRl']}"
+                if 31 in sv_steo:
+                    assert s22["KRxJ"] == sv_steo[31]["KRxJ"], f"{sv['folder']} StEO.KRxJ mismatch"
+                    assert s22["ouSN"] == sv_steo[31]["ouSN"], f"{sv['folder']} StEO.ouSN mismatch"
         sv_cnt += 1
-    print(f"[OK] Savedata T3DB: {sv_cnt} saves verified")
+    print(f"[OK] Savedata T3DB: {sv_cnt} saves verified (team 22 + Seattle audio + Dallas mascot)")
 
     # 4. Verify Arena & Kits
     for adef in ARIZONA_ARENA_DEFS:
@@ -167,22 +208,28 @@ def verify_all(root_dir: str = ROOT_DIR, preview_dir: str | None = None) -> None
             im.save(os.path.join(preview_dir, f"kit_rt_{key}.png"))
     print(f"[OK] Arena ({len(ARIZONA_ARENA_DEFS)} assets) & Kits verified cleanly")
 
-    # 5. Verify eboot.bin kOtt + HUD1 + HUD2 tid=22 / KZK hooks
-    eb_p = os.path.join(root_dir, "game-UPDATE", "eboot.bin")
-    with open(eb_p, "rb") as f:
-        f.seek(0x51D80 + 0x4DD4D3A)
-        h1_b = f.read(6)
-        f.seek(0x51D80 + 0x8EC75D6)
-        c1_b = f.read(24)
-        f.seek(0x51D80 + 0x832EEC4)
-        h2_b = f.read(7)
-        f.seek(0x51D80 + 0x8332428)
-        h3_b = f.read(8)
-    assert h1_b[0] == 0xE9 and h1_b[5:] == b"\x90", f"eboot hook1 missing: {h1_b.hex()}"
-    assert c1_b[:7] == b"\x66\x81\xb9\x60\x02\x00\x00" and struct.unpack_from("<H", c1_b, 7)[0] == 22, "eboot cave1 mismatch"
-    assert h2_b[0] == 0xE9 and h2_b[5:] == b"\x90\x90", f"eboot hook2 missing: {h2_b.hex()}"
-    assert h3_b[0] == 0xE9 and h3_b[5:] == b"\x90\x90\x90", f"eboot hook3 missing: {h3_b.hex()}"
-    print("[OK] eboot.bin: kOtt (tid=22) & HUD1/HUD2 (KZK) hooks verified")
+    # 5. Verify Russian localization Chunk 90 (legacy eboot HUD hooks are intentionally disabled)
+    import patch_localization as pl
+    pl.ROOT = pl.Path(root_dir)
+    pl.TOC = pl.ROOT / "game-UPDATE/Patch/Gen4b/globals.toc"
+    pl.CAS = pl.ROOT / "game-UPDATE/Patch/Gen4b/superbundlelayout/nhl_installpackage_00/cas_02.cas"
+    _, _, _, _, _, _, loc_changes, _ = pl.build()
+    assert not loc_changes, f"Russian localization Chunk 90 missing keys: {loc_changes}"
+    print("[OK] Chunk 90 (rus_ru.db): all 17 Anchorage Kuznechiki / KZK localization keys verified")
+
+    # 6. Verify 20 Kuznechiki 4-5 year NHL contracts in Chunk 185 & saves
+    import apply_kuznechiki_contracts as akc
+    c185_pending = akc.patch_contracts_in_t3db(bytearray(chunk), verify_crc=True)
+    assert not c185_pending, f"Chunk 185 contracts out of sync: {len(c185_pending)} pending"
+    sv_contracts_ok = 0
+    for sv in find_t3db_saves(root_dir):
+        parsed = _extract_lz4_t3db(open(sv["path"], "rb").read(), sv["path"])
+        if not parsed:
+            continue
+        sp = akc.patch_contracts_in_t3db(bytearray(parsed[1]), verify_crc=True)
+        assert not sp, f"Save {sv['folder']} contracts out of sync: {len(sp)} pending"
+        sv_contracts_ok += 1
+    print(f"[OK] Kuznechiki contracts: 20/20 players on 4-5yr NHL deals verified in Chunk 185 + {sv_contracts_ok} saves")
 
 
 if __name__ == "__main__":

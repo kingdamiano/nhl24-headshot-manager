@@ -869,6 +869,10 @@ def _patch_t3db_team_tables(
                 n_tpha += 1
         stats["TPhA"] = n_tpha
 
+    from team_audio_mascot import patch_audio_mascot
+    presentation_rows = patch_audio_mascot(buf, schema_rlow, verify_crc=False)
+    stats['audio_mascot_rows'] = len(presentation_rows)
+
     for tn in present_tables:
         toff, tend = bounds[tn]
         crc = _t3db_mpeg2_crc32(bytes(buf[toff + 40:tend]))
@@ -878,59 +882,28 @@ def _patch_t3db_team_tables(
 
 
 def _rewrite_lz4_save_t3db(save_path: str, raw: bytes, lz_off: int, decomp: bytearray, bak_dir: str) -> None:
-    """Recompress LZ4 Frame T3DB back into savedata DATA and sync INDEX offsets."""
+    """Preserve every SaveLoad section and rebuild its variable-length INDEX."""
+    from presentation_savedata import prepare_save_replacement
+    out_data, out_index = prepare_save_replacement(raw, save_path, decomp)
     os.makedirs(bak_dir, exist_ok=True)
     folder = os.path.basename(os.path.dirname(save_path))
     bak_data = os.path.join(bak_dir, f"{folder}_DATA.orig")
     if not os.path.exists(bak_data):
         shutil.copy2(save_path, bak_data)
-
-    sec4_off = lz_off - 17
-    old_payload_len = struct.unpack_from("<Q", raw, sec4_off)[0]
-    old_sec4_total = 16 + old_payload_len
-    old_sec4_end = sec4_off + old_sec4_total
-    tail_bytes = raw[old_sec4_end:] if old_sec4_end <= len(raw) else b""
-
-    new_lz = lz4.frame.compress(
-        bytes(decomp),
-        compression_level=9,
-        block_size=lz4.frame.BLOCKSIZE_MAX64KB,
-        block_linked=False,
-        content_checksum=True,
-        store_size=False,
-    )
-    comp_flag = raw[lz_off - 1:lz_off]
-    new_sec4 = comp_flag + new_lz + struct.pack("<I", len(decomp))
-    hdr = bytearray(raw[:lz_off - 1])
-    struct.pack_into("<Q", hdr, sec4_off, len(new_sec4))
-
-    with open(save_path, "wb") as f:
-        f.write(bytes(hdr) + new_sec4 + tail_bytes)
-        f.flush()
-
-    idx_path = os.path.join(os.path.dirname(save_path), "INDEX")
-    if os.path.exists(idx_path):
-        bak_idx = os.path.join(bak_dir, f"{folder}_INDEX.orig")
-        if not os.path.exists(bak_idx):
-            shutil.copy2(idx_path, bak_idx)
-        with open(idx_path, "rb") as f:
-            idx_buf = bytearray(f.read())
-        new_sec4_total = 16 + len(new_sec4)
-        delta = new_sec4_total - old_sec4_total
-        for r_i in range(len(idx_buf) // 80):
-            base_r = r_i * 80
-            _unk, r_sz, r_off, r_end = struct.unpack_from("<QQQQ", idx_buf, base_r + 32)
-            if r_sz == 0 and r_off == 0 and r_end == 0:
-                continue
-            if r_off == sec4_off:
-                struct.pack_into("<Q", idx_buf, base_r + 40, new_sec4_total)
-                struct.pack_into("<Q", idx_buf, base_r + 56, sec4_off + new_sec4_total)
-            elif r_off >= old_sec4_end:
-                struct.pack_into("<Q", idx_buf, base_r + 48, r_off + delta)
-                struct.pack_into("<Q", idx_buf, base_r + 56, r_end + delta)
-        with open(idx_path, "wb") as f:
-            f.write(bytes(idx_buf))
-            f.flush()
+    idx_path = os.path.join(os.path.dirname(save_path), 'INDEX')
+    bak_idx = os.path.join(bak_dir, f"{folder}_INDEX.orig")
+    old_index = open(idx_path, 'rb').read() if os.path.exists(idx_path) else None
+    if old_index is not None and not os.path.exists(bak_idx):
+        shutil.copy2(idx_path, bak_idx)
+    try:
+        with open(save_path, 'wb') as f: f.write(out_data)
+        if out_index is not None:
+            with open(idx_path, 'wb') as f: f.write(out_index)
+    except Exception:
+        with open(save_path, 'wb') as f: f.write(raw)
+        if old_index is not None:
+            with open(idx_path, 'wb') as f: f.write(old_index)
+        raise
 
 
 def install_db(root_dir: str) -> dict[str, int]:
@@ -962,7 +935,7 @@ def install_db(root_dir: str) -> dict[str, int]:
     for sv in find_t3db_saves(root_dir):
         save_path = sv["path"]
         raw = open(save_path, "rb").read()
-        parsed = _extract_lz4_t3db(raw)
+        parsed = _extract_lz4_t3db(raw, save_path)
         if not parsed:
             continue
         lz_off, dec = parsed
@@ -1020,7 +993,7 @@ def restore_db(root_dir: str) -> int:
             if not os.path.exists(save_path):
                 continue
             raw = open(save_path, "rb").read()
-            parsed = _extract_lz4_t3db(raw)
+            parsed = _extract_lz4_t3db(raw, save_path)
             if not parsed:
                 continue
             lz_off, dec = parsed

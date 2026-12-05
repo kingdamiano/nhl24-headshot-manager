@@ -1,13 +1,11 @@
 """Install Anchorage Kuznechiki extended arena/crowd/projection packs cleanly.
 
-WARNING — KNOWN OPEN ISSUE AT TIME OF PACKAGING (2026-12-05):
-  On the donor machine, after installing the extended arena (`powerring` Base+Patch,
-  `arena_extra`, and `crowd` 43-texture recolor), the in-game Pause Menu UI stopped
-  rendering when pressing START (game freezes/stays paused with invisible pause menu).
-  Do NOT apply `crowd` / `powerring_patch` / `arena_extra` blindly onto a clean game
-  before reviewing `NHL24_KUZNECHIKI_PART2_HANDOFF.md` (Section 5: Pause Menu bug)!
+All multi-block streamed texture chunks (`powerring` scoreboard + `crowd` outfits/heads/flag)
+automatically synchronize `mipOneOffset` and `mipTwoOffset` inside their 132-byte
+`TextureResource` (`RES`) headers strictly in-place via `arena_toc_refs.sync_texture_res_mips`,
+preventing Frostbite Kraken streaming deadlocks (loading hangs / missing Pause Menu UI).
 
-Stages (`--only` comma-separated):
+Stages (`--only`, one stage per run):
   - `powerring`     : 8 base LED ring banners + `scoreboard_arizona_signs_color`
                       in `pkg04/cas_02.cas` + 2 Patch overrides (`powerring_0`, `powerring_7`)
                       in `game-UPDATE/Patch/.../pkg04/cas_03.cas`
@@ -115,63 +113,36 @@ def _patch_raw_chunk_inplace(
     fmt: int,
     im_rgba: Image.Image,
 ) -> None:
-    """Patch a chunk at `off` strictly in-place, detecting current TOC size dynamically."""
-    assert off < 0x40000000, f"{name}: offset >= 1 GiB ({off})"
-    os.makedirs(bak_dir, exist_ok=True)
-    # Find current active size for `off` in first matching TOC (chunk table)
-    off_be = struct.pack(">I", off)
-    cur_sz = None
-    for tp in tocs:
-        tb = open(tp, "rb").read()
-        pos = tb.find(off_be)
-        while pos != -1:
-            if pos + 8 <= len(tb):
-                cand_sz = struct.unpack_from(">I", tb, pos + 4)[0]
-                if 256 <= cand_sz <= 50_000_000:
-                    cur_sz = cand_sz
-                    break
-            pos = tb.find(off_be, pos + 1)
-        if cur_sz is not None:
-            break
-    if cur_sz is None:
-        raise RuntimeError(f"{name}: could not find current TOC entry for off={off}")
-
-    bak_chunk = os.path.join(bak_dir, f"{name}_{os.path.basename(cas_path)}_{off}.bin")
-    with open(cas_path, "rb") as f:
+    """Patch only typed references to the exact CAS, including streamed block tails and TextureResource mip offsets."""
+    from arena_toc_refs import cas_identity, chunk_size, find_texture_res_headers, replace_chunk, sync_texture_res_mips
+    # References can be duplicated across superbundles and the patch.
+    game_root = str(Path(cas_path).resolve()).split(os.sep + 'game')[0]
+    all_tocs = _tocs(game_root)
+    cur_sz = chunk_size(cas_path, off, all_tocs)
+    with open(cas_path, 'rb') as f:
         f.seek(off)
-        cur_bytes = f.read(cur_sz)
-    if not os.path.exists(bak_chunk):
-        open(bak_chunk, "wb").write(cur_bytes)
-    else:
-        cur_bytes = open(bak_chunk, "rb").read()
-        cur_sz = len(cur_bytes)
-
-    orig_raw, orig_blks = ft.unpack_kraken_chunk(cur_bytes, 0, len(cur_bytes))
-    orig_unc = sum(b[0] for b in orig_blks)
-    packed, _blks, cfg = _fit_strictly_inplace(im_rgba, w, h, fmt, orig_unc, cur_sz, orig_raw)
-
-    with open(cas_path, "r+b") as f:
-        f.seek(off)
-        f.write(packed.ljust(cur_sz, b"\x00"))
-        f.flush()
-
-    pat_off = struct.pack(">I", off)
-    for tp in tocs:
-        tb = bytearray(open(tp, "rb").read())
-        ft._backup_toc_once(tp, bak_dir)
-        changed = 0
-        # Update all (off, <prev_sz>) occurrences
-        p = tb.find(pat_off)
-        while p != -1:
-            if p + 8 <= len(tb):
-                psz = struct.unpack_from(">I", tb, p + 4)[0]
-                if 256 <= psz <= 50_000_000 and psz != len(packed):
-                    struct.pack_into(">I", tb, p + 4, len(packed))
-                    changed += 1
-            p = tb.find(pat_off, p + 4)
-        if changed:
-            open(tp, "wb").write(bytes(tb))
-    print(f"  [OK] {name}: {cas_path}@{off} -> {len(packed)}B <= {cur_sz}B (cfg={cfg})")
+        old = f.read(cur_sz)
+    raw, blocks = ft.unpack_kraken_chunk(old, 0, len(old))
+    old_rels = []
+    cur = 0
+    for blk in blocks:
+        old_rels.append(cur)
+        cur += blk[1]
+    res_entries = []
+    if len(blocks) > 1:
+        cid = cas_identity(cas_path)
+        res_entries = find_texture_res_headers(game_root, all_tocs, [(cid, off, old_rels)]).get((cid, off), [])
+    packed, sizes, cfg = _fit_strictly_inplace(im_rgba, w, h, fmt, len(raw), cur_sz, raw)
+    edits = replace_chunk(cas_path, off, old, packed, sizes, all_tocs, bak_dir)
+    res_cnt = 0
+    if res_entries:
+        new_rels = []
+        cur = 0
+        for bsz in sizes:
+            new_rels.append(cur)
+            cur += bsz
+        res_cnt = sync_texture_res_mips(game_root, old_rels, new_rels, res_entries, all_tocs, bak_dir)
+    print(f"[OK] {name}: {cur_sz}->{len(packed)} bytes, {edits} typed references, {res_cnt} RES synced, cfg={cfg}")
 
 
 def install_powerring_and_jumbotron(game_dir: str, dry_run: bool = False) -> None:
@@ -357,37 +328,33 @@ def install_crowd_strictly_inplace(game_dir: str, dry_run: bool = False) -> None
             if k not in uniq:
                 uniq[k] = sl
 
-    for idx, sl in enumerate(sorted(uniq.values(), key=lambda x: x["asset_path"]), 1):
+    from arena_toc_refs import cas_identity, find_texture_res_headers, replace_chunk, sync_texture_res_mips
+    ordered_slots = sorted(uniq.values(), key=lambda x: x["asset_path"])
+    cid04 = cas_identity(cas04)
+    orig_rels_by_off: dict[int, list[int]] = {}
+    multi_specs = []
+    for sl in ordered_slots:
+        with open(sl["cas_path"], "rb") as f:
+            f.seek(sl["orig_full_off"])
+            ob = f.read(sl["orig_full_sz"])
+        _, ob_blks = ft.unpack_kraken_chunk(ob, 0, len(ob))
+        rels = []
+        cur = 0
+        for blk in ob_blks:
+            rels.append(cur)
+            cur += blk[1]
+        orig_rels_by_off[sl["orig_full_off"]] = rels
+        if len(ob_blks) > 1:
+            multi_specs.append((cid04, sl["orig_full_off"], rels))
+    res_map = find_texture_res_headers(game_dir, all_tocs, multi_specs)
+
+    for idx, sl in enumerate(ordered_slots, 1):
         bn = os.path.basename(sl["asset_path"])
         assert sl["orig_full_off"] < 0x40000000, f"{bn} off >= 1GiB!"
-        # Augment toc_targets with ALL TOCs holding (orig_full_off, orig_full_sz) or bundle pair
-        known = {t["toc_path"] for t in sl["toc_targets"]}
-        p_full = struct.pack(">II", sl["orig_full_off"], sl["orig_full_sz"])
-        bo, bs = sl["toc_targets"][0].get("orig_bundle_off"), sl["toc_targets"][0].get("orig_bundle_sz")
-        p_bnd = struct.pack(">II", bo, bs) if (bo and bs) else None
-        for tp in all_tocs:
-            if tp in known:
-                continue
-            tb = open(tp, "rb").read()
-            if p_full in tb or (p_bnd and p_bnd in tb):
-                sl["toc_targets"].append({
-                    "toc_path": tp, "cas_id": sl["cas_id"],
-                    "orig_full_off": sl["orig_full_off"], "orig_full_sz": sl["orig_full_sz"], "chunk_toc_pos": None,
-                    "orig_bundle_off": bo if (p_bnd and p_bnd in tb) else None,
-                    "orig_bundle_sz": bs if (p_bnd and p_bnd in tb) else None,
-                    "bundle_toc_pos": None, "tail_blk_idx": sl.get("tail_blk_idx"),
-                })
-
-        sid = ft._slot_id(sl)
-        bak_bin = os.path.join(bak_dir, f"{sid}_orig.bin")
-        if not os.path.exists(bak_bin):
-            with open(sl["cas_path"], "rb") as f:
-                f.seek(sl["orig_full_off"])
-                orig_b = f.read(sl["orig_full_sz"])
-            open(bak_bin, "wb").write(orig_b)
-            open(os.path.join(bak_dir, f"{sid}_meta.txt"), "w").write(f"{sl['orig_full_off']},{sl['orig_full_sz']}\n")
-        else:
-            orig_b = open(bak_bin, "rb").read()
+        # Always read the current allocation; historical backups are never input.
+        with open(sl['cas_path'], 'rb') as f:
+            f.seek(sl['orig_full_off'])
+            orig_b = f.read(sl['orig_full_sz'])
 
         orig_raw, _ = ft.unpack_kraken_chunk(orig_b, 0, len(orig_b))
         orig_rgba = ft.decode_texture_rgba(orig_raw, sl["w"], sl["h"], sl["fmt"]).convert("RGBA")
@@ -448,12 +415,17 @@ def install_crowd_strictly_inplace(game_dir: str, dry_run: bool = False) -> None
             new_rgba = recolor_maroon_to_emerald(orig_rgb, True, "trainer" in bn or "hat" in bn or "prop" in bn).convert("RGBA")
 
         packed, blk_sizes, cfg = _fit_strictly_inplace(new_rgba, sl["w"], sl["h"], sl["fmt"], sl["unc_sum"], sl["orig_full_sz"], orig_raw)
-        with open(sl["cas_path"], "r+b") as f:
-            f.seek(sl["orig_full_off"])
-            f.write(packed.ljust(sl["orig_full_sz"], b"\x00"))
-            f.flush()
-        ft._apply_toc_updates(sl, sl["orig_full_off"], len(packed), blk_sizes, bak_dir)
-        print(f"  [{idx}/{len(uniq)}] IN-PLACE {bn:50s} {sl['orig_full_sz']}->{len(packed)}B cfg={cfg}")
+        replace_chunk(sl['cas_path'], sl['orig_full_off'], orig_b, packed, blk_sizes, all_tocs, bak_dir)
+        res_entries = res_map.get((cid04, sl["orig_full_off"]), [])
+        res_cnt = 0
+        if res_entries:
+            new_rels = []
+            cur = 0
+            for bsz in blk_sizes:
+                new_rels.append(cur)
+                cur += bsz
+            res_cnt = sync_texture_res_mips(game_dir, orig_rels_by_off[sl["orig_full_off"]], new_rels, res_entries, all_tocs, bak_dir)
+        print(f"  [{idx}/{len(uniq)}] IN-PLACE {bn:50s} {sl['orig_full_sz']}->{len(packed)}B res={res_cnt} cfg={cfg}")
 
 
 def install_ice_projection(game_dir: str, dry_run: bool = False) -> None:
@@ -575,15 +547,51 @@ def main() -> None:
     args = parser.parse_args()
 
     game_dir = os.path.abspath(args.game_dir)
-    stages = [s.strip().lower() for s in args.only.split(",") if s.strip()]
-    if "powerring" in stages:
-        install_powerring_and_jumbotron(game_dir, dry_run=args.dry_run)
-    if "arena_extra" in stages:
-        install_arena_extra(game_dir, dry_run=args.dry_run)
-    if "crowd" in stages:
-        install_crowd_strictly_inplace(game_dir, dry_run=args.dry_run)
-    if "ice_projection" in stages:
-        install_ice_projection(game_dir, dry_run=args.dry_run)
+    stages = [s.strip().lower() for s in args.only.split(',') if s.strip()]
+    installers = {'powerring': install_powerring_and_jumbotron, 'arena_extra': install_arena_extra,
+                  'crowd': install_crowd_strictly_inplace, 'ice_projection': install_ice_projection}
+    if len(stages) != 1 or stages[0] not in installers:
+        parser.error('Choose exactly one --only stage; verify in-game pause before the next stage.')
+    stage = stages[0]
+    if args.dry_run:
+        installers[stage](game_dir, dry_run=True)
+        return
+    from kuznechiki_uniform_editor import ensure_game_closed
+    from datetime import datetime
+    import shutil, uuid
+    ensure_game_closed()
+    cas_files = {
+        'powerring': ['game/Data/Gen4b/superbundlelayout/nhl_installpackage_04/cas_02.cas',
+                      'game-UPDATE/Patch/Gen4b/superbundlelayout/nhl_installpackage_04/cas_03.cas'],
+        'arena_extra': ['game/Data/Gen4b/superbundlelayout/nhl_installpackage_04/cas_01.cas'],
+        'crowd': ['game/Data/Gen4b/superbundlelayout/nhl_installpackage_02/cas_04.cas',
+                  'game-UPDATE/Patch/Gen4b/superbundlelayout/nhl_installpackage_02/cas_03.cas'],
+        'ice_projection': ['game/Data/Gen4b/superbundlelayout/nhl_installpackage_02/cas_07.cas'],
+    }
+    root = Path(game_dir)
+    backup = root/'user/mods_backup/kuznechiki_mod'/('part3_'+stage+'_'+datetime.now().strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:8])
+    files = [Path(p) for p in _tocs(game_dir)] + [root/p for p in cas_files[stage]]
+    backup.mkdir(parents=True)
+    for path in files:
+        target = backup/path.relative_to(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path,target)
+    manifest = {'stage':stage,'root':str(root),'files':[str(p.relative_to(root)) for p in files], 'status':'prepared'}
+    journal=backup/'stage.json'
+    journal.write_text(json.dumps(manifest,indent=2),encoding='utf-8')
+    print(f'FULL BACKUP: {backup}',flush=True)
+    ensure_game_closed()
+    try:
+        installers[stage](game_dir)
+        manifest['status']='installed-awaiting-game-check'
+    except Exception:
+        ensure_game_closed()
+        for path in files:shutil.copy2(backup/path.relative_to(root),path)
+        manifest['status']='rolled-back-after-error'
+        raise
+    finally:
+        journal.write_text(json.dumps(manifest,indent=2),encoding='utf-8')
+
 
 
 if __name__ == "__main__":

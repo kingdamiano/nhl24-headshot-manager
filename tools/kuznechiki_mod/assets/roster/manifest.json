@@ -1,0 +1,184 @@
+{
+  "players": [
+    {
+      "pid": 6152,
+      "name": "Osahenrumwen Zarba",
+      "headid": 60097,
+      "gameface_file": "gamefaces/male_60097.png",
+      "portrait_file": "portraits_512/p6152.png",
+      "gf_orig_slot_bytes": 89462,
+      "pt_orig_slot_bytes": 43590
+    },
+    {
+      "pid": 6187,
+      "name": "Danya Berezyuk",
+      "headid": 60115,
+      "gameface_file": "gamefaces/male_60115.png",
+      "portrait_file": "portraits_512/p6187.png",
+      "gf_orig_slot_bytes": 179139,
+      "pt_orig_slot_bytes": 30165
+    },
+    {
+      "pid": 6611,
+      "name": "Vladimir Kassin",
+      "headid": 60078,
+      "gameface_file": "gamefaces/male_60078.png",
+      "portrait_file": "portraits_512/p6611.png",
+      "gf_orig_slot_bytes": 136402,
+      "pt_orig_slot_bytes": 30296
+    },
+    {
+      "pid": 7336,
+      "name": "Sasha Hvesko",
+      "headid": 60149,
+      "gameface_file": "gamefaces/male_60149.png",
+      "portrait_file": "portraits_512/p7336.png",
+      "gf_orig_slot_bytes": 157070,
+      "pt_orig_slot_bytes": 34405
+    },
+    {
+      "pid": 7726,
+      "name": "Andrew Malyshev",
+      "headid": 60193,
+      "gameface_file": "gamefaces/male_60193.png",
+      "portrait_file": "portraits_512/p7726.png",
+      "gf_orig_slot_bytes": 166013,
+      "pt_orig_slot_bytes": 34573
+    },
+    {
+      "pid": 8840,
+      "name": "Danil Yakimov",
+      "headid": 60081,
+      "gameface_file": "gamefaces/male_60081.png",
+      "portrait_file": "portraits_512/p8840.png",
+      "gf_orig_slot_bytes": 167716,
+      "pt_orig_slot_bytes": 31172
+    },
+    {
+      "pid": 9317,
+      "name": "Mikhail Timoshin",
+      "headid": 60176,
+      "gameface_file": "gamefaces/male_60176.png",
+      "portrait_file": "portraits_512/p9317.png",
+      "gf_orig_slot_bytes": 162248,
+      "pt_orig_slot_bytes": 30052
+    },
+    {
+      "pid": 9742,
+      "name": "Nazar Seleznev",
+      "headid": 60103,
+      "gameface_file": "gamefaces/male_60103.png",
+      "portrait_file": "portraits_512/p9742.png",
+      "gf_orig_slot_bytes": 157919,
+      "pt_orig_slot_bytes": 34999
+    },
+    {
+      "pid": 11932,
+      "name": "Andrew Babich",
+      "headid": 60079,
+      "gameface_file": "gamefaces/male_60079.png",
+      "portrait_file": "portraits_512/p11932.png",
+      "gf_orig_slot_bytes": 168046,
+      "pt_orig_slot_bytes": 34599
+    },
+    {
+      "pid": 13157,
+      "name": "Sasha Babich",
+      "headid": 60102,
+      "gameface_file": "gamefaces/male_60102.png",
+      "portrait_file": "portraits_512/p13157.png",
+      "gf_orig_slot_bytes": 157506,
+      "pt_orig_slot_bytes": 32309
+    },
+    {
+      "pid": 14857,
+      "name": "Vladislav Slavenskiy",
+      "headid": 60184,
+      "gameface_file": "gamefaces/male_60184.png",
+      "portrait_file": "portraits_512/p14857.png",
+      "gf_orig_slot_bytes": 186374,
+      "pt_orig_slot_bytes": 33344
+    },
+    {
+      "pid": 14861,
+      "name": "Denis Malik",
+      "headid": 60170,
+      "gameface_file": "gamefaces/male_60170.png",
+      "portrait_file": "portraits_512/p14861.png",
+      "gf_orig_slot_bytes": 166463,
+      "pt_orig_slot_bytes": 46280
+    },
+    {
+      "pid": 15501,
+      "name": "Eghenariore Zarba",
+      "headid": 60099,
+      "gameface_file": "gamefaces/male_60099.png",
+      "portrait_file": "portraits_512/p15501.png",
+      "gf_orig_slot_bytes": 107014,
+      "pt_orig_slot_bytes": 31529
+    },
+    {
+      "pid": 17120,
+      "name": "Alexey Hvesko",
+      "headid": 60183,
+      "gameface_file": "gamefaces/male_60183.png",
+      "portrait_file": "portraits_512/p17120.png",
+      "gf_orig_slot_bytes": 163814,
+      "pt_orig_slot_bytes": 40182
+    },
+    {
+      "pid": 20072,
+      "name": "Roman Kartashev",
+      "headid": 60080,
+      "gameface_file": "gamefaces/male_60080.png",
+      "portrait_file": "portraits_512/p20072.png",
+      "gf_orig_slot_bytes": 159107,
+      "pt_orig_slot_bytes": 33188
+    },
+    {
+      "pid": 21060,
+      "name": "Sergey Skomskiy",
+      "headid": 60138,
+      "gameface_file": "gamefaces/male_60138.png",
+      "portrait_file": "portraits_512/p21060.png",
+      "gf_orig_slot_bytes": 169011,
+      "pt_orig_slot_bytes": 31568
+    },
+    {
+      "pid": 21073,
+      "name": "Demian Osas",
+      "headid": 60077,
+      "gameface_file": "gamefaces/male_60077.png",
+      "portrait_file": "portraits_512/p21073.png",
+      "gf_orig_slot_bytes": 177960,
+      "pt_orig_slot_bytes": 36258
+    },
+    {
+      "pid": 21310,
+      "name": "Egor Popov",
+      "headid": 60085,
+      "gameface_file": "gamefaces/male_60085.png",
+      "portrait_file": "portraits_512/p21310.png",
+      "gf_orig_slot_bytes": 170698,
+      "pt_orig_slot_bytes": 34102
+    },
+    {
+      "pid": 22876,
+      "name": "Yulian Rudenko",
+      "headid": 60195,
+      "gameface_file": "gamefaces/male_60195.png",
+      "portrait_file": "portraits_512/p22876.png",
+      "gf_orig_slot_bytes": 166895,
+      "pt_orig_slot_bytes": 32794
+    },
+    {
+      "pid": 25193,
+      "name": "Egor Gulik",
+      "headid": 60194,
+      "gameface_file": "gamefaces/male_60194.png",
+      "portrait_file": "portraits_512/p25193.png",
+      "gf_orig_slot_bytes": 128378,
+      "pt_orig_slot_bytes": 30484
+    }
+  ]
+}

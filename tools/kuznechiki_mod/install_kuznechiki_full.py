@@ -142,7 +142,7 @@ def run_install(root_dir: Path) -> None:
     print("[3/7] Installing arena visuals (13 slots)...")
     print(f"      -> {ik.install_arena(root_str)} slots")
 
-    print("[4/7] Patching T3DB club tables (team 22 name/colors/rbPR=PHX/RBK order)...")
+    print("[4/7] Patching T3DB club tables (team 22 name/colors/rbPR=PHX/RBK order/Seattle audio/Dallas mascot)...")
     print(f"      -> {ik.install_db(root_str)}")
 
     print("[5/7] Patching Russian localization (rus_ru.db Chunk 90)...")
